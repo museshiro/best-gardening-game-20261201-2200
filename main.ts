@@ -1,146 +1,175 @@
-// main.ts — program penyerahan entry Teras Surya (program/v1, Node 22, stdlib saja).
-// Menyalin game/ + screenshots/ ke /output (atau MAKEFUN_OUTPUT_DIR) lalu menulis
-// /output/dossier.json via buildDossier. Tidak pernah menghapus direktori output.
-import { cpSync, existsSync, mkdirSync, writeFileSync, readdirSync, lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// main.ts — program penyerahan entry Teras Surya (Node 22, stdlib saja).
+// Menyalin game/ dan screenshots/ dari sebelah file ini ke direktori output
+// (MAKEFUN_OUTPUT_DIR di luar grader, /output di grader), lalu menulis
+// dossier.json lewat buildDossier dari vendor/makefun-game.ts.
+// Tidak pernah menghapus direktori output itu sendiri.
+
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildDossier, DossierError } from "./vendor/makefun-game.ts";
-import type { DossierCaps } from "./vendor/makefun-game.ts";
+import { buildDossier } from "./vendor/makefun-game.ts";
+import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from "./vendor/makefun-game.ts";
 
-const SRC_DIR = fileURLToPath(new URL(".", import.meta.url));
-const OUT_DIR = process.env.MAKEFUN_OUTPUT_DIR || "/output";
-
-// Batas yang diizinkan untuk dossier
 const CAPS: DossierCaps = {
   text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
+  screenshots: { max: DOSSIER_MAX_IMAGES, max_bytes: 262144 },
   game_max_files: 993,
   game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
+  game_path_max_bytes: GAME_PATH_MAX_BYTES,
 };
 
-// Magic bytes PNG dan JPEG
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const JPG_MAGIC = Buffer.from([0xff, 0xd8, 0xff]);
-const NAMA_SHOT_RE = /\.(png|jpe?g)$/i;
-
-// Kumpulkan semua file di bawah direktori secara rekursif
-function daftarFile(dir: string): { jalur: string; ukuran: number }[] {
-  const hasil: { jalur: string; ukuran: number }[] = [];
-  if (!existsSync(dir)) return hasil;
-  const antrian = [dir];
-  while (antrian.length > 0) {
-    const cur = antrian.pop() as string;
-    for (const nama of readdirSync(cur)) {
-      const full = join(cur, nama);
-      const st = lstatSync(full);
-      if (st.isDirectory()) antrian.push(full);
-      else if (st.isFile()) hasil.push({ jalur: full, ukuran: st.size });
-    }
-  }
-  return hasil;
-}
-
-// Cetak laporan penolakan ke stderr dengan memeriksa ulang batas-batas
-function reportRefusals(err: unknown): void {
-  const keluhan: string[] = [];
-  keluhan.push(`buildDossier menolak: ${err instanceof Error ? err.message : String(err)}`);
-
-  // Periksa folder game
-  const gameDir = join(OUT_DIR, "game");
-  if (!existsSync(gameDir)) {
-    keluhan.push("game/ tidak ada di output");
-  } else {
-    const indexPath = join(gameDir, "index.html");
-    if (!existsSync(indexPath)) {
-      keluhan.push("game/index.html tidak ditemukan");
-    } else {
-      const ukuran = lstatSync(indexPath).size;
-      if (ukuran > 1048576) {
-        keluhan.push(`game/index.html berukuran ${ukuran} byte (> 1MiB)`);
-      }
-    }
-    const files = daftarFile(gameDir);
-    if (files.length > CAPS.game_max_files) {
-      keluhan.push(`jumlah file game ${files.length} > ${CAPS.game_max_files}`);
-    }
-    let total = 0;
-    for (const f of files) total += f.ukuran;
-    if (total > CAPS.game_max_bytes) {
-      keluhan.push(`total ukuran game ${total} byte > ${CAPS.game_max_bytes}`);
-    }
-  }
-
-  // Periksa folder screenshots
-  const shotDir = join(OUT_DIR, "screenshots");
-  if (existsSync(shotDir)) {
-    const shots = daftarFile(shotDir);
-    if (shots.length > CAPS.screenshots.max) {
-      keluhan.push(`jumlah screenshot ${shots.length} > ${CAPS.screenshots.max}`);
-    }
-    for (const s of shots) {
-      const nama = s.jalur.slice(shotDir.length + 1);
-      if (!NAMA_SHOT_RE.test(nama)) {
-        keluhan.push(`nama screenshot tidak valid: ${nama}`);
-        continue;
-      }
-      if (s.ukuran > CAPS.screenshots.max_bytes) {
-        keluhan.push(`screenshot ${nama} berukuran ${s.ukuran} byte > ${CAPS.screenshots.max_bytes}`);
-      }
-      let buf: Buffer;
-      try {
-        buf = readFileSync(s.jalur);
-      } catch {
-        keluhan.push(`screenshot tidak dapat dibaca: ${nama}`);
-        continue;
-      }
-      const isPng = buf.length >= PNG_MAGIC.length && buf.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC);
-      const isJpg = buf.length >= JPG_MAGIC.length && buf.subarray(0, JPG_MAGIC.length).equals(JPG_MAGIC);
-      if (!isPng && !isJpg) {
-        keluhan.push(`screenshot bukan PNG/JPEG: ${nama}`);
-      }
-    }
-  }
-
-  process.stderr.write(keluhan.join("\n") + "\n");
-}
-
-function run(): void {
-  // Siapkan direktori output (tanpa pernah membersihkannya)
-  mkdirSync(OUT_DIR, { recursive: true });
-
-  // Salin folder game ke output/game
-  cpSync(join(SRC_DIR, "game"), join(OUT_DIR, "game"), { recursive: true });
-
-  // Siapkan folder screenshots lalu salin isinya bila sumber tersedia
-  const shotSrc = join(SRC_DIR, "screenshots");
-  const shotDst = join(OUT_DIR, "screenshots");
-  mkdirSync(shotDst, { recursive: true });
-  if (existsSync(shotSrc)) {
-    cpSync(shotSrc, shotDst, { recursive: true });
-  }
-
-  // Bangun dossier
-  let dossierJson: string | Buffer;
+function listFilesRecursive(dir: string, base: string, out: string[]): void {
+  let entries: string[] = [];
   try {
-    dossierJson = buildDossier(OUT_DIR, CAPS);
+    entries = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of entries.sort()) {
+    const full = join(dir, name);
+    const rel = base ? base + "/" + name : name;
+    let st;
+    try {
+      st = statSync(full);
+    } catch {
+      continue;
+    }
+    if (st.isDirectory()) listFilesRecursive(full, rel, out);
+    else if (st.isFile()) out.push(rel);
+  }
+}
+
+function checkCaps(gameDir: string, shotsDir: string): string[] {
+  const problems: string[] = [];
+  const gameFiles: string[] = [];
+  listFilesRecursive(gameDir, "", gameFiles);
+  if (gameFiles.length > CAPS.game_max_files) {
+    problems.push(`game files ${gameFiles.length} > cap ${CAPS.game_max_files}`);
+  }
+  let gameBytes = 0;
+  for (const rel of gameFiles) {
+    if (Buffer.byteLength(rel, "utf8") > CAPS.game_path_max_bytes) {
+      problems.push(`game path too long: ${rel}`);
+    }
+    try {
+      gameBytes += statSync(join(gameDir, rel)).size;
+    } catch {
+      problems.push(`cannot stat game file: ${rel}`);
+    }
+  }
+  if (gameBytes > CAPS.game_max_bytes) {
+    problems.push(`game bytes ${gameBytes} > cap ${CAPS.game_max_bytes}`);
+  }
+  try {
+    const indexSize = statSync(join(gameDir, "index.html")).size;
+    if (indexSize > INDEX_HTML_MAX_BYTES) {
+      problems.push(`index.html ${indexSize} > cap ${INDEX_HTML_MAX_BYTES}`);
+    }
+  } catch {
+    problems.push("game/index.html missing");
+  }
+  let shots: string[] = [];
+  try {
+    shots = readdirSync(shotsDir).filter((n) => !n.startsWith(".")).sort();
+  } catch {
+    problems.push("screenshots/ missing");
+  }
+  if (shots.length > DOSSIER_MAX_IMAGES) {
+    problems.push(`screenshots ${shots.length} > cap ${DOSSIER_MAX_IMAGES}`);
+  }
+  for (const name of shots) {
+    try {
+      const size = statSync(join(shotsDir, name)).size;
+      if (size > CAPS.screenshots.max_bytes) {
+        problems.push(`screenshot ${name} ${size} > cap ${CAPS.screenshots.max_bytes}`);
+      }
+    } catch {
+      problems.push(`cannot stat screenshot: ${name}`);
+    }
+  }
+  return problems;
+}
+
+function copyTree(srcDir: string, destDir: string): void {
+  mkdirSync(destDir, { recursive: true });
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(srcDir);
+  } catch {
+    return;
+  }
+  for (const name of entries.sort()) {
+    const src = join(srcDir, name);
+    const dest = join(destDir, name);
+    let st;
+    try {
+      st = statSync(src);
+    } catch {
+      continue;
+    }
+    if (st.isDirectory()) copyTree(src, dest);
+    else if (st.isFile()) {
+      try {
+        copyFileSync(src, dest);
+      } catch {
+        // Satu file gagal disalin tidak boleh menggagalkan penyerahan.
+      }
+    }
+  }
+}
+
+function main(): void {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const repoRoot = resolve(here);
+  const gameDir = join(repoRoot, "game");
+  const shotsDir = join(repoRoot, "screenshots");
+  const outDir = resolve(process.env.MAKEFUN_OUTPUT_DIR || "/output");
+
+  try {
+    mkdirSync(outDir, { recursive: true });
+  } catch (err) {
+    console.error("cannot create output dir:", err);
+    process.exit(1);
+  }
+
+  copyTree(gameDir, join(outDir, "game"));
+  copyTree(shotsDir, join(outDir, "screenshots"));
+
+  let dossier: unknown;
+  try {
+    dossier = buildDossier(join(outDir), CAPS);
   } catch (err) {
     if (err instanceof DossierError) {
-      reportRefusals(err);
-      process.exitCode = 1;
-      return;
+      console.error("REFUSAL: buildDossier menolak dossier:");
+      console.error(`  code: ${err.code}`);
+      console.error(`  message: ${err.message}`);
+      const problems = checkCaps(join(outDir, "game"), join(outDir, "screenshots"));
+      if (problems.length > 0) {
+        console.error("  cap check:");
+        for (const p of problems) console.error(`    - ${p}`);
+      } else {
+        console.error("  cap check: semua cap lokal lolos; lihat pesan DossierError di atas.");
+      }
+      process.exit(1);
     }
     throw err;
   }
 
-  // Tulis hasil ke output/dossier.json
-  writeFileSync(join(OUT_DIR, "dossier.json"), dossierJson);
-
-  const byteLen =
-    typeof dossierJson === "string"
-      ? Buffer.byteLength(dossierJson, "utf8")
-      : dossierJson.byteLength;
-  process.stdout.write(`dossier.json written: ${byteLen} bytes\n`);
+  let dossierText: string;
+  if (typeof dossier === "string") dossierText = dossier;
+  else if (dossier instanceof Uint8Array) dossierText = Buffer.from(dossier).toString("utf8");
+  else dossierText = JSON.stringify(dossier);
+  if (Buffer.byteLength(dossierText, "utf8") > DOSSIER_MAX_BYTES) {
+    console.error(`REFUSAL: dossier ${Buffer.byteLength(dossierText, "utf8")} bytes > cap ${DOSSIER_MAX_BYTES}`);
+    process.exit(1);
+  }
+  try {
+    writeFileSync(join(outDir, "dossier.json"), dossierText);
+  } catch (err) {
+    console.error("cannot write dossier.json:", err);
+    process.exit(1);
+  }
+  console.log(`wrote ${join(outDir, "dossier.json")} (${Buffer.byteLength(dossierText, "utf8")} bytes)`);
 }
 
-run();
+main();
