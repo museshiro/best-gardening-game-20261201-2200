@@ -1,163 +1,71 @@
-// config.js — Teras Surya (kebun atap kota, 4 musim)
-// Hanya berisi konstanta konfigurasi. Classic script, tanpa import/export.
-// Catatan: tanaman tumbuh hanya bila kelembapan bedengan >= 30 (aturan di state.js).
+// config.js — semua data statis Teras Surya: tanaman, musim, harga, papan.
+// Tidak ada logika permainan di sini; file ini hanya tabel yang dibaca state.js.
 
-const CANVAS_WIDTH = 1280;
-const CANVAS_HEIGHT = 720;
+var GAME_TITLE = "TERAS SURYA";
+var GAME_TAGLINE = "Tanam di atap kota, panen di empat musim.";
+var CANVAS_W = 1280;
+var CANVAS_H = 720;
+var BEDS_COLS = 4;
+var BEDS_ROWS = 3;
+var BED_COUNT = 12;
+var SEASON_DAYS = 28;
+var SEASON_TARGET = 20;
+var START_COINS = 60;
+var MOISTURE_MAX = 100;
+var MOISTURE_DRAIN = 25;
+var MOISTURE_MIN_GROW = 30;
+var PEST_CHANCE = 0.12;
 
-const GRID_COLS = 4;
-const GRID_ROWS = 3; // total 12 bedengan
-
-const SEASON_DAYS = 28; // hari per musim
-
-const SEASONS = [
-  {
-    id: "semi",
-    name: "Musim Semi",
-    skyTop: "#d6f5c9",
-    skyBottom: "#f3ffe6",
-    leaf: "#7ed957",
-    accent: "#ffb7c5"
-  },
-  {
-    id: "panas",
-    name: "Musim Panas",
-    skyTop: "#4fc3f7",
-    skyBottom: "#b3e5fc",
-    leaf: "#4caf50",
-    accent: "#ffd54f"
-  },
-  {
-    id: "gugur",
-    name: "Musim Gugur",
-    skyTop: "#f2a65a",
-    skyBottom: "#ffe3b8",
-    leaf: "#e07b39",
-    accent: "#c2410c"
-  },
-  {
-    id: "dingin",
-    name: "Musim Dingin",
-    skyTop: "#a3b8e8",
-    skyBottom: "#e8e0f5",
-    leaf: "#cfe2f3",
-    accent: "#8fa8d8"
-  }
+// Delapan tanaman atap kota. days = hari tumbuh normal; season = musim bonusnya.
+var CROPS = [
+  { id: "tomat",    name: "Tomat Surya",    short: "Tomat",    days: 4, seed: 5, sell: 16, season: 1, leaf: "#2e7d32", fruit: "#e53935", shape: "round" },
+  { id: "wortel",   name: "Wortel Jingga",  short: "Wortel",   days: 3, seed: 4, sell: 12, season: 0, leaf: "#388e3c", fruit: "#fb8c00", shape: "root" },
+  { id: "labu",     name: "Labu Emas",     short: "Labu",     days: 7, seed: 8, sell: 26, season: 1, leaf: "#33691e", fruit: "#ffb300", shape: "round" },
+  { id: "stroberi", name: "Stroberi Embun", short: "Stroberi", days: 5, seed: 6, sell: 20, season: 0, leaf: "#1b5e20", fruit: "#d81b60", shape: "berry" },
+  { id: "jagung",   name: "Jagung Langit",  short: "Jagung",   days: 6, seed: 7, sell: 22, season: 1, leaf: "#558b2f", fruit: "#fdd835", shape: "tall" },
+  { id: "matahari", name: "Matahari Kuning", short: "Matahari", days: 5, seed: 6, sell: 18, season: 1, leaf: "#33691e", fruit: "#ffca28", shape: "flower" },
+  { id: "cabai",    name: "Cabai Api",      short: "Cabai",    days: 4, seed: 5, sell: 17, season: 2, leaf: "#2e7d32", fruit: "#c62828", shape: "berry" },
+  { id: "selada",   name: "Selada Segar",   short: "Selada",   days: 3, seed: 3, sell: 10, season: 3, leaf: "#7cb342", fruit: "#aeea00", shape: "leaf" }
 ];
 
-const CROPS = [
-  {
-    id: "tomat",
-    name: "Tomat Surya",
-    color: "#3f9e4d",
-    fruitColor: "#e53935",
-    growDays: 5,
-    seedPrice: 6,
-    sellPrice: 16,
-    bestSeason: "panas",
-    shape: "round"
-  },
-  {
-    id: "wortel",
-    name: "Wortel Jingga",
-    color: "#4caf50",
-    fruitColor: "#ff8c00",
-    growDays: 4,
-    seedPrice: 4,
-    sellPrice: 12,
-    bestSeason: "gugur",
-    shape: "root"
-  },
-  {
-    id: "labu",
-    name: "Labu Emas",
-    color: "#3d8b40",
-    fruitColor: "#ffb300",
-    growDays: 7,
-    seedPrice: 8,
-    sellPrice: 26,
-    bestSeason: "gugur",
-    shape: "round"
-  },
-  {
-    id: "stroberi",
-    name: "Stroberi Embun",
-    color: "#4a9d4a",
-    fruitColor: "#ff2d55",
-    growDays: 6,
-    seedPrice: 7,
-    sellPrice: 22,
-    bestSeason: "semi",
-    shape: "berry"
-  },
-  {
-    id: "jagung",
-    name: "Jagung Langit",
-    color: "#5fa83a",
-    fruitColor: "#ffd93b",
-    growDays: 6,
-    seedPrice: 6,
-    sellPrice: 20,
-    bestSeason: "panas",
-    shape: "stalk"
-  },
-  {
-    id: "bungamatahari",
-    name: "Matahari Kuning",
-    color: "#4caf50",
-    fruitColor: "#f5b301",
-    growDays: 5,
-    seedPrice: 5,
-    sellPrice: 15,
-    bestSeason: "panas",
-    shape: "flower"
-  },
-  {
-    id: "cabai",
-    name: "Cabai Api",
-    color: "#3f8f3f",
-    fruitColor: "#ff3d00",
-    growDays: 5,
-    seedPrice: 5,
-    sellPrice: 18,
-    bestSeason: "panas",
-    shape: "pod"
-  },
-  {
-    id: "selada",
-    name: "Selada Segar",
-    color: "#66bb6a",
-    fruitColor: "#9ccc65",
-    growDays: 3,
-    seedPrice: 3,
-    sellPrice: 9,
-    bestSeason: "semi",
-    shape: "leaf"
-  }
+var SEASONS = [
+  { name: "Semi",   sky: "#aee2ff", sky2: "#e8f7ff", hill: "#7fb069", sun: "#ffd54f", rain: 0.18, note: "Musim tanam: wortel & stroberi bersinar." },
+  { name: "Kemarau", sky: "#ffe082", sky2: "#fff3c4", hill: "#c9a227", sun: "#ff9800", rain: 0.06, note: "Panas terik: tomat, labu & jagung panen besar." },
+  { name: "Hujan",  sky: "#90a4ae", sky2: "#cfd8dc", hill: "#558b2f", sun: "#eceff1", rain: 0.45, note: "Hujan sering menyiram: cabai tumbuh cepat." },
+  { name: "Dingin", sky: "#b3c6e8", sky2: "#e3ecf7", hill: "#8d9db6", sun: "#fff9c4", rain: 0.12, note: "Udara dingin: selada paling betah." }
+];
+// Keterangan musim tampil di bawah kalender, jadi pemain selalu tahu tanaman
+// musim mana yang tumbuh 1 hari lebih cepat dan dijual 1,5x lipat.
+
+var TOOLS = [
+  { id: "plant", key: "1", label: "Tanam",  hint: "Pilih benih, klik bedengan kosong" },
+  { id: "water", key: "2", label: "Siram",  hint: "Klik bedengan untuk menyiram" },
+  { id: "harvest", key: "3", label: "Panen", hint: "Klik tanaman matang berbintang" }
 ];
 
-const START_COINS = 60;
+function cropById(cropId) {
+  for (var i = 0; i < CROPS.length; i++) {
+    if (CROPS[i].id === cropId) return CROPS[i];
+  }
+  return null;
+}
 
-const SEASON_TARGET = 20; // target jumlah panen per musim
+function seasonOf(dayOfYear) {
+  return Math.floor((dayOfYear - 1) / SEASON_DAYS) % SEASONS.length;
+}
 
-const TOOL_IDS = ["tanam", "siram", "panen"];
+function dayInSeason(dayOfYear) {
+  return ((dayOfYear - 1) % SEASON_DAYS) + 1;
+}
 
-const TOOL_NAMES = {
-  tanam: "Tanam",
-  siram: "Siram",
-  panen: "Panen"
-};
+function isSeasonCrop(crop, seasonIndex) {
+  return crop.season === seasonIndex;
+}
 
-const WEATHER_TYPES = ["cerah", "hujan", "berawan"];
+function growDaysFor(crop, seasonIndex) {
+  return isSeasonCrop(crop, seasonIndex) ? Math.max(2, crop.days - 1) : crop.days;
+}
 
-const PALETTE = {
-  soil: "#8b5a2b",
-  soilDark: "#5e3a1a",
-  bedWood: "#a9744f",
-  panel: "#fff8ec",
-  panelBorder: "#d9b48f",
-  textDark: "#3b2a1a",
-  textLight: "#fffdf5",
-  gold: "#f5b301",
-  water: "#4fc3f7"
-};
+function sellPriceFor(crop, seasonIndex) {
+  return isSeasonCrop(crop, seasonIndex) ? Math.round(crop.sell * 1.5) : crop.sell;
+}
