@@ -1,44 +1,25 @@
-<!-- Teras Surya: game berkebun offline, canvas 2D murni, tanpa library eksternal. -->
 <!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
+<title>Teras Surya — Kebun Atap Kota</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Teras Surya — game berkebun di atap kota selama empat musim. Tanam, siram, panen, dan jual hasil kebunmu.">
-<title>Teras Surya — Kebun Atap Empat Musim</title>
+<meta name="description" content="Teras Surya — game berkebun di atap kota: tanam di atap kota, panen di empat musim.">
+<link rel="icon" href="data:,">
 <style>
-  body {
-    margin: 0;
-    background: #1e3a24;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    min-height: 100vh;
-  }
-  canvas {
-    display: block;
-    width: 1280px;
-    height: 720px;
-    max-width: 100vw;
-    max-height: 100vh;
-    background: #b3e5fc;
-    border: 4px solid #2f4a2f;
-    border-radius: 8px;
-    cursor: pointer;
-  }
-  div#fallback {
-    display: none;
-  }
+  html, body { margin: 0; padding: 0; background: #1d2b1f; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #game { width: 1280px; height: 720px; max-width: 100vw; max-height: 100vh;
+    background: #8ecae6; box-shadow: 0 0 40px rgba(0,0,0,.5); cursor: crosshair; }
 </style>
 </head>
 <body>
 <canvas id="game" width="1280" height="720"></canvas>
-<div id="fallback"></div>
 <script src="src/config.js"></script>
 <script src="src/random.js"></script>
 <script src="src/state.js"></script>
-<script src="src/render.js"></script>
 <script src="src/input.js"></script>
+<script src="src/render.js"></script>
 <script src="src/shots.js"></script>
 <script src="src/main.js"></script>
 </body>
