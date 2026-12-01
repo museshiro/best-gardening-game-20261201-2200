@@ -1,931 +1,495 @@
-function gardenLayout() {
-  var plots = [];
-  var BED_W = 200, BED_H = 150, GAP = 12;
-  var ORIGIN_X = 216, ORIGIN_Y = 76;
+// render.js — semua gambar Teras Surya di atas satu canvas 2D.
+// Tiap fungsi menggambar satu bagian layar; tidak ada logika permainan di sini.
 
-  for (var r = 0; r < GRID_ROWS; r++) {
-    for (var c = 0; c < GRID_COLS; c++) {
-      plots.push({
-        x: ORIGIN_X + c * (BED_W + GAP),
-        y: ORIGIN_Y + r * (BED_H + GAP),
-        w: BED_W,
-        h: BED_H
-      });
-    }
-  }
-
-  var cropKeys = CROPS.map(function (c) { return c.id; });
-  var seedRows = [];
-  var buyButtons = [];
-  for (var i = 0; i < 8; i++) {
-    var ry = 96 + i * 58;
-    var cropId = cropKeys[i];
-    seedRows.push({ x: 8, y: ry, w: 188, h: 58, cropId: cropId });
-    buyButtons.push({ x: 148, y: ry + 14, w: 44, h: 30, cropId: cropId });
-  }
-
-  var toolButtons = [];
-  var toolList = ["tanam", "siram", "panen"];
-  for (var t = 0; t < toolList.length; t++) {
-    toolButtons.push({
-      x: 1088,
-      y: 96 + t * 64,
-      w: 176,
-      h: 56,
-      tool: toolList[t]
-    });
-  }
-
-  var endDayButton = { x: 1050, y: 8, w: 120, h: 40 };
-  var sellButton = { x: 1180, y: 8, w: 88, h: 40 };
-
-  return {
-    plots: plots,
-    seedRows: seedRows,
-    toolButtons: toolButtons,
-    endDayButton: endDayButton,
-    sellButton: sellButton,
-    buyButtons: buyButtons
-  };
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
-function drawPlant(ctx, crop, stage, cx, cy, scale) {
-  var s = scale || 1;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(s, s);
+function drawText(ctx, text, x, y, size, color, align, bold) {
+  ctx.fillStyle = color || "#222";
+  ctx.font = (bold ? "bold " : "") + size + "px Trebuchet MS, Verdana, sans-serif";
+  ctx.textAlign = align || "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x, y);
+}
 
-  if (stage <= 0) {
-    ctx.fillStyle = "#5a3a1a";
-    ctx.beginPath();
-    ctx.arc(-4, 2, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(5, 3, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
+function drawSkyAndCity(ctx, state) {
+  var season = SEASONS[currentSeasonIndex(state)];
+  var grad = ctx.createLinearGradient(0, 0, 0, 200);
+  grad.addColorStop(0, season.sky);
+  grad.addColorStop(1, season.sky2);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, CANVAS_W, 200);
+  ctx.fillStyle = season.sun;
+  ctx.beginPath();
+  ctx.arc(1180, 88, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(90,110,140,0.55)";
+  var heights = [30, 48, 38, 56, 42, 50, 34, 44];
+  for (var i = 0; i < heights.length; i++) {
+    var bx = 690 + i * 72;
+    ctx.fillRect(bx, 120 - heights[i], 58, heights[i]);
+    ctx.fillStyle = "rgba(255,240,170,0.8)";
+    for (var w = 0; w < 3; w++) ctx.fillRect(bx + 8 + w * 18, 120 - heights[i] + 10, 10, 10);
+    ctx.fillStyle = "rgba(90,110,140,0.55)";
   }
+  ctx.fillStyle = season.hill;
+  ctx.fillRect(0, 112, CANVAS_W, 8);
+}
 
-  if (!crop) {
-    ctx.restore();
-    return;
-  }
+function drawTopBar(ctx, state) {
+  ctx.fillStyle = "rgba(27,60,38,0.92)";
+  ctx.fillRect(0, 0, CANVAS_W, 64);
+  drawText(ctx, GAME_TITLE, 24, 24, 30, "#ffe082", "left", true);
+  drawText(ctx, GAME_TAGLINE, 24, 50, 14, "#e8f5e9", "left", false);
+  var season = SEASONS[currentSeasonIndex(state)];
+  drawText(ctx, "Hari " + state.day + " / " + (SEASON_DAYS * SEASONS.length), 560, 22, 20, "#ffffff", "left", true);
+  drawText(ctx, "Musim: " + season.name + "  (hari ke-" + dayInSeason(state.day) + ")", 560, 48, 14, "#c8e6c9", "left", false);
+  drawText(ctx, "Koin: " + state.coins, 830, 22, 20, "#ffd54f", "left", true);
+  drawText(ctx, "Target panen: " + state.seasonHarvests + "/" + SEASON_TARGET, 830, 48, 14, "#ffffff", "left", false);
+  ctx.fillStyle = "#2e7d32";
+  roundRect(ctx, 1060, 16, 196, 34, 8);
+  ctx.fill();
+  drawText(ctx, "Total panen: " + state.totalHarvests, 1158, 33, 15, "#ffffff", "center", true);
+}
 
-  var leafCol = crop.leafColor || (PALETTE.leaf || "#4caf50");
-  var stemCol = crop.stemColor || (PALETTE.stem || "#3d8b3d");
-  var accent = crop.accent || (PALETTE.accent || "#ff8f3a");
-  var fruit = crop.fruitColor || "#e53935";
+function drawMoistureBar(ctx, x, y, w, moisture) {
+  ctx.fillStyle = "#5d4037";
+  ctx.fillRect(x, y, w, 9);
+  var frac = moisture / MOISTURE_MAX;
+  ctx.fillStyle = frac >= 0.3 ? "#29b6f6" : "#ef5350";
+  ctx.fillRect(x + 1, y + 1, (w - 2) * frac, 7);
+  drawText(ctx, "air " + Math.round(moisture) + "%", x + w + 6, y + 5, 10, "#4e342e", "left", false);
+}
 
+function drawCropPlant(ctx, cx, baseY, crop, stage, pest) {
   if (stage === 1) {
-    ctx.strokeStyle = stemCol;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(0, 6);
-    ctx.lineTo(0, -4);
-    ctx.stroke();
-    ctx.fillStyle = leafCol;
-    ctx.beginPath();
-    ctx.ellipse(-6, -4, 6, 3, -0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(6, -6, 6, 3, 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  if (stage === 2) {
-    ctx.strokeStyle = stemCol;
+    ctx.strokeStyle = crop.leaf;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(0, 8);
-    ctx.lineTo(0, -14);
+    ctx.moveTo(cx, baseY);
+    ctx.lineTo(cx, baseY - 14);
     ctx.stroke();
-    ctx.fillStyle = leafCol;
-    var l2 = [[-8, -2, -0.6], [8, -7, 0.6], [0, -16, 0]];
-    for (var a = 0; a < l2.length; a++) {
-      ctx.save();
-      ctx.translate(l2[a][0], l2[a][1]);
-      ctx.rotate(l2[a][2]);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 7, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.restore();
-    return;
-  }
-
-  if (stage === 3) {
-    ctx.strokeStyle = stemCol;
+    ctx.fillStyle = crop.leaf;
+    ctx.beginPath();
+    ctx.ellipse(cx - 6, baseY - 14, 7, 4, -0.5, 0, Math.PI * 2);
+    ctx.ellipse(cx + 6, baseY - 14, 7, 4, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (stage === 2) {
+    ctx.strokeStyle = crop.leaf;
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(0, 12);
-    ctx.lineTo(0, -22);
+    ctx.moveTo(cx, baseY);
+    ctx.lineTo(cx, baseY - 30);
     ctx.stroke();
-    ctx.fillStyle = leafCol;
-    var l3 = [[-12, 0, -0.7], [12, -8, 0.7], [-10, -16, -0.5], [10, -18, 0.5]];
-    for (var b = 0; b < l3.length; b++) {
-      ctx.save();
-      ctx.translate(l3[b][0], l3[b][1]);
-      ctx.rotate(l3[b][2]);
+    ctx.fillStyle = crop.leaf;
+    for (var i = 0; i < 4; i++) {
       ctx.beginPath();
-      ctx.ellipse(0, 0, 9, 4.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - 12 + i * 8, baseY - 22 - (i % 2) * 6, 9, 5, (i - 1.5) * 0.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
     }
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(0, -26, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.22)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  // Stage 4 - mature plant by shape
-  ctx.strokeStyle = stemCol;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(0, 14);
-  ctx.lineTo(0, -20);
-  ctx.stroke();
-
-  ctx.fillStyle = leafCol;
-  var l4 = [[-13, 2, -0.7], [13, -4, 0.7], [-11, -12, -0.5], [11, -14, 0.5]];
-  for (var d = 0; d < l4.length; d++) {
-    ctx.save();
-    ctx.translate(l4[d][0], l4[d][1]);
-    ctx.rotate(l4[d][2]);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 9, 4.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  var shape = crop.shape || "round";
-
-  if (shape === "round") {
-    var rr = [[-11, -14], [11, -14], [0, -27]];
-    for (var e = 0; e < rr.length; e++) {
-      ctx.fillStyle = fruit;
-      ctx.beginPath();
-      ctx.arc(rr[e][0], rr[e][1], 7.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.18)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-  } else if (shape === "root") {
-    ctx.fillStyle = leafCol;
-    var lr = [[-10, -6, -0.5], [10, -6, 0.5], [0, -14, 0]];
-    for (var f = 0; f < lr.length; f++) {
-      ctx.save();
-      ctx.translate(lr[f][0], lr[f][1]);
-      ctx.rotate(lr[f][2]);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 8, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.fillStyle = fruit;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(7, 14);
-    ctx.lineTo(-7, 14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.2)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  } else if (shape === "berry") {
-    var bp = [[-10, -4], [10, -4], [0, -14], [-6, -24], [6, -24]];
-    for (var g = 0; g < bp.length; g++) {
-      ctx.fillStyle = fruit;
-      ctx.beginPath();
-      ctx.arc(bp[g][0], bp[g][1], 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.2)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-  } else if (shape === "stalk") {
-    ctx.strokeStyle = stemCol;
+  } else if (stage === 3) {
+    ctx.strokeStyle = crop.leaf;
     ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(0, 14);
-    ctx.lineTo(0, -40);
+    ctx.moveTo(cx, baseY);
+    ctx.lineTo(cx, baseY - 42);
     ctx.stroke();
-    ctx.fillStyle = fruit;
+    ctx.fillStyle = crop.leaf;
     ctx.beginPath();
-    ctx.ellipse(0, -28, 7, 14, 0, 0, Math.PI * 2);
+    ctx.arc(cx, baseY - 40, 16, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = leafCol;
+    ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.moveTo(-6, -20);
-    ctx.lineTo(-15, -8);
-    ctx.lineTo(-4, -4);
-    ctx.closePath();
+    ctx.arc(cx - 8, baseY - 46, 5, 0, Math.PI * 2);
+    ctx.arc(cx + 8, baseY - 46, 5, 0, Math.PI * 2);
+    ctx.arc(cx, baseY - 36, 5, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = "#ffeb3b";
     ctx.beginPath();
-    ctx.moveTo(6, -20);
-    ctx.lineTo(15, -8);
-    ctx.lineTo(4, -4);
-    ctx.closePath();
+    ctx.arc(cx, baseY - 43, 5, 0, Math.PI * 2);
     ctx.fill();
-  } else if (shape === "flower") {
-    for (var p = 0; p < 8; p++) {
-      var ang = (p / 8) * Math.PI * 2;
-      ctx.fillStyle = fruit;
+  } else {
+    if (crop.shape === "tall") {
+      ctx.strokeStyle = crop.leaf;
+      ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.ellipse(Math.cos(ang) * 10, -22 + Math.sin(ang) * 10, 7, 3.5, ang, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = "#7a4a1a";
-    ctx.beginPath();
-    ctx.arc(0, -22, 5, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (shape === "pod") {
-    var pods = [[-10, -8, -0.4], [10, -8, 0.4], [0, -22, 0]];
-    for (var k = 0; k < pods.length; k++) {
-      ctx.save();
-      ctx.translate(pods[k][0], pods[k][1]);
-      ctx.rotate(pods[k][2]);
-      ctx.fillStyle = fruit;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 12, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.18)";
-      ctx.lineWidth = 1;
+      ctx.moveTo(cx, baseY);
+      ctx.lineTo(cx, baseY - 56);
       ctx.stroke();
-      ctx.restore();
-    }
-  } else if (shape === "leaf") {
-    var layers = [[16, leafCol], [12, "#8bd96b"], [8, "#b4e88f"]];
-    for (var m = 0; m < layers.length; m++) {
-      ctx.fillStyle = layers[m][1];
+      ctx.fillStyle = crop.fruit;
       ctx.beginPath();
-      ctx.arc(0, -10, layers[m][0], 0, Math.PI * 2);
+      ctx.ellipse(cx, baseY - 44, 9, 20, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = crop.leaf;
+      ctx.beginPath();
+      ctx.ellipse(cx - 12, baseY - 26, 12, 5, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(cx + 12, baseY - 26, 12, 5, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (crop.shape === "flower") {
+      ctx.strokeStyle = crop.leaf;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx, baseY);
+      ctx.lineTo(cx, baseY - 44);
+      ctx.stroke();
+      ctx.fillStyle = crop.fruit;
+      for (var p = 0; p < 8; p++) {
+        var a = (p / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.ellipse(cx + Math.cos(a) * 13, baseY - 48 + Math.sin(a) * 13, 9, 6, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#8d6e63";
+      ctx.beginPath();
+      ctx.arc(cx, baseY - 48, 8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (crop.shape === "root") {
+      ctx.fillStyle = crop.leaf;
+      ctx.beginPath();
+      ctx.ellipse(cx - 8, baseY - 30, 8, 14, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(cx + 8, baseY - 30, 8, 14, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = crop.fruit;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, baseY - 18);
+      ctx.lineTo(cx + 9, baseY - 18);
+      ctx.lineTo(cx, baseY + 2);
+      ctx.closePath();
+      ctx.fill();
+    } else if (crop.shape === "leaf") {
+      ctx.fillStyle = crop.leaf;
+      for (var l = 0; l < 5; l++) {
+        var lift = (2 - Math.abs(l - 2)) * 4;
+        ctx.beginPath();
+        ctx.ellipse(cx - 14 + l * 7, baseY - 16 - lift, 10, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = crop.leaf;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx, baseY);
+      ctx.lineTo(cx, baseY - 34);
+      ctx.stroke();
+      ctx.fillStyle = crop.leaf;
+      ctx.beginPath();
+      ctx.ellipse(cx - 12, baseY - 28, 13, 7, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(cx + 12, baseY - 28, 13, 7, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = crop.fruit;
+      var n = crop.shape === "berry" ? 5 : 3;
+      for (var f = 0; f < n; f++) {
+        ctx.beginPath();
+        ctx.arc(cx - 12 + f * 6, baseY - 40 + (f % 2) * 8, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-    ctx.strokeStyle = "rgba(0,0,0,0.15)";
-    ctx.lineWidth = 1;
+    ctx.fillStyle = "#ffd54f";
+    ctx.font = "bold 20px Trebuchet MS, Verdana, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("★", cx + 26, baseY - 44);
+  }
+  if (pest) {
+    ctx.fillStyle = "#212121";
     ctx.beginPath();
-    ctx.arc(0, -10, 16, 0, Math.PI * 2);
+    ctx.arc(cx - 16, baseY - 52, 5, 0, Math.PI * 2);
+    ctx.arc(cx + 14, baseY - 48, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#212121";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 20, baseY - 58);
+    ctx.lineTo(cx - 12, baseY - 56);
+    ctx.moveTo(cx + 10, baseY - 54);
+    ctx.lineTo(cx + 18, baseY - 52);
     ctx.stroke();
   }
-
-  ctx.restore();
 }
 
-function drawWateringCan(ctx, x, y, scale) {
-  var s = scale || 1;
+function drawBeds(ctx, state) {
+  drawText(ctx, "KEBUN ATAP — 12 bedengan", LAYOUT.gardenX, 112, 16, "#1b3a24", "left", true);
+  for (var r = 0; r < BEDS_ROWS; r++) {
+    for (var c = 0; c < BEDS_COLS; c++) {
+      var i = r * BEDS_COLS + c;
+      var bed = state.beds[i];
+      var bx = LAYOUT.gardenX + c * (LAYOUT.bedW + LAYOUT.bedGapX);
+      var by = LAYOUT.gardenY + r * (LAYOUT.bedH + LAYOUT.bedGapY);
+      ctx.fillStyle = "#8d6e63";
+      roundRect(ctx, bx, by, LAYOUT.bedW, LAYOUT.bedH, 10);
+      ctx.fill();
+      ctx.fillStyle = bed.moisture >= 30 ? "#6d4c41" : "#a1887f";
+      roundRect(ctx, bx + 6, by + 6, LAYOUT.bedW - 12, LAYOUT.bedH - 28, 8);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.15)";
+      ctx.lineWidth = 2;
+      for (var line = 1; line < 3; line++) {
+        ctx.beginPath();
+        ctx.moveTo(bx + 10, by + 14 + line * 18);
+        ctx.lineTo(bx + LAYOUT.bedW - 10, by + 14 + line * 18);
+        ctx.stroke();
+      }
+      if (bed.crop) {
+        var crop = cropById(bed.crop);
+        var stage = bedStage(state, bed);
+        drawCropPlant(ctx, bx + LAYOUT.bedW / 2, by + LAYOUT.bedH - 32, crop, stage, bed.pest);
+        drawText(ctx, crop.name, bx + LAYOUT.bedW / 2, by + 14, 12, "#ffffff", "center", true);
+        if (bedIsMature(state, bed)) {
+          ctx.fillStyle = "#ffd54f";
+          roundRect(ctx, bx + LAYOUT.bedW - 62, by + 24, 56, 20, 10);
+          ctx.fill();
+          drawText(ctx, "PANEN!", bx + LAYOUT.bedW - 34, by + 35, 12, "#4e342e", "center", true);
+        } else {
+          drawText(ctx, "tahap " + stage + "/4", bx + LAYOUT.bedW - 34, by + 34, 11, "#ffe0b2", "center", false);
+        }
+        if (bed.pest) {
+          ctx.fillStyle = "#c62828";
+          roundRect(ctx, bx + 6, by + 24, 52, 20, 10);
+          ctx.fill();
+          drawText(ctx, "HAMA!", bx + 32, by + 35, 12, "#ffffff", "center", true);
+        }
+      } else {
+        drawText(ctx, "kosong", bx + LAYOUT.bedW / 2, by + 40, 13, "#d7ccc8", "center", false);
+        drawText(ctx, "klik untuk tanam", bx + LAYOUT.bedW / 2, by + 58, 11, "#bcaaa4", "center", false);
+      }
+      drawMoistureBar(ctx, bx + 8, by + LAYOUT.bedH - 18, 84, bed.moisture);
+    }
+  }
+}
+
+function drawWateringCan(ctx, x, y, scale, tilt) {
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(s, s);
-
-  var waterCol = PALETTE.water || "#3a8fd6";
-  var waterLight = "#7fc6f2";
-
-  // body
-  ctx.fillStyle = waterCol;
-  ctx.beginPath();
-  ctx.rect(-14, -8, 28, 20);
+  ctx.rotate(tilt || 0);
+  ctx.scale(scale || 1, scale || 1);
+  ctx.fillStyle = "#0288d1";
+  roundRect(ctx, -18, -14, 36, 28, 6);
   ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,0.28)";
-  ctx.lineWidth = 1.2;
+  ctx.fillStyle = "#0277bd";
+  ctx.fillRect(-14, -20, 20, 8);
+  ctx.strokeStyle = "#0277bd";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(18, -6);
+  ctx.lineTo(34, -16);
   ctx.stroke();
-
-  // highlight stripe
-  ctx.fillStyle = "rgba(255,255,255,0.25)";
-  ctx.fillRect(-12, -6, 24, 3);
-
-  // handle
-  ctx.strokeStyle = waterCol;
+  ctx.fillStyle = "#4fc3f7";
+  ctx.beginPath();
+  ctx.arc(36, -17, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#01579b";
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(0, -8, 9, Math.PI, Math.PI * 2);
+  ctx.arc(-20, 0, 12, Math.PI * 0.6, Math.PI * 1.5);
   ctx.stroke();
-
-  // spout
-  ctx.strokeStyle = waterCol;
-  ctx.lineWidth = 4;
+  ctx.fillStyle = "#b3e5fc";
   ctx.beginPath();
-  ctx.moveTo(-14, 4);
-  ctx.lineTo(-28, -6);
-  ctx.stroke();
-
-  // nozzle
-  ctx.fillStyle = waterCol;
-  ctx.beginPath();
-  ctx.arc(-28, -6, 3.2, 0, Math.PI * 2);
+  ctx.arc(40, -12, 2, 0, Math.PI * 2);
+  ctx.arc(44, -6, 2, 0, Math.PI * 2);
+  ctx.arc(38, -4, 2, 0, Math.PI * 2);
   ctx.fill();
-
-  // drops
-  if (s >= 1) {
-    ctx.fillStyle = waterLight;
-    for (var i = 0; i < 3; i++) {
-      var dx = -31 - i * 2;
-      var dy = 2 + i * 5;
-      ctx.beginPath();
-      ctx.moveTo(dx, dy - 3);
-      ctx.quadraticCurveTo(dx + 2.5, dy, dx, dy + 2.5);
-      ctx.quadraticCurveTo(dx - 2.5, dy, dx, dy - 3);
-      ctx.fill();
-    }
-  }
-
   ctx.restore();
 }
 
-function drawPlot(ctx, plot, rect, day, hover) {
-  var x = rect.x, y = rect.y, w = rect.w, h = rect.h;
-  var wood = PALETTE.bedWood || "#8a5a2b";
-  var pad = 10;
-  var sx = x + pad;
-  var sy = y + pad;
-  var sw = w - pad * 2;
-  var sh = h - pad * 2 - 14;
-  var moisture = plot.moisture || 0;
-  var mature = false;
-  var crop = null;
-  var stage = 0;
-
-  if (plot.cropId) {
-    crop = cropById(plot.cropId);
-    if (crop) {
-      mature = isPlotMature(plot, day);
-      stage = mature ? 4 : growthStage(plot, day);
-    }
-  }
-
-  // shadow
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.18)";
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetY = 3;
-
-  // wooden frame
-  ctx.fillStyle = wood;
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
+function drawGardener(ctx, state, mouse) {
+  var gx = 700;
+  var gy = 390;
+  ctx.fillStyle = "#5d4037";
+  ctx.fillRect(gx - 4, gy + 26, 34, 6);
+  ctx.fillStyle = "#ef6c00";
+  roundRect(ctx, gx + 8, gy - 6, 26, 40, 8);
   ctx.fill();
-  ctx.restore();
-
-  // inner frame edge (darker)
-  ctx.strokeStyle = "rgba(0,0,0,0.25)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-
-  // wood grain lines
-  ctx.strokeStyle = "rgba(0,0,0,0.12)";
-  ctx.lineWidth = 1;
-  for (var g = 1; g <= 3; g++) {
-    ctx.beginPath();
-    ctx.moveTo(x + 4, y + g * (h / 4));
-    ctx.lineTo(x + w - 4, y + g * (h / 4));
-    ctx.stroke();
-  }
-
-  // soil color by moisture
-  var soilCol = PALETTE.soil || "#7a5a3a";
-  if (moisture < 30) soilCol = "#5a3a1a";
-  else if (moisture >= 70) soilCol = "#3d2614";
-
-  ctx.fillStyle = soilCol;
+  ctx.fillStyle = "#ffccbc";
   ctx.beginPath();
-  ctx.rect(sx, sy, sw, sh);
+  ctx.arc(gx + 21, gy - 16, 12, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = "#fdd835";
+  ctx.beginPath();
+  ctx.arc(gx + 21, gy - 20, 13, Math.PI, 0);
+  ctx.fill();
+  ctx.fillRect(gx + 8, gy - 22, 26, 4);
+  ctx.fillStyle = "#4e342e";
+  ctx.beginPath();
+  ctx.arc(gx + 17, gy - 15, 2, 0, Math.PI * 2);
+  ctx.arc(gx + 25, gy - 15, 2, 0, Math.PI * 2);
+  ctx.fill();
+  drawWateringCan(ctx, gx + 44, gy + 14, 1.1, state.tool === "water" ? -0.35 : 0.1);
+  drawText(ctx, "Sari si Tukang Kebun", gx + 21, gy + 46, 11, "#3e2723", "center", true);
+  drawText(ctx, state.tool === "water" ? "Kaleng di tangan — klik bedengan!" : "Alat: " + TOOLS.filter(function (t) { return t.id === state.tool; })[0].label, gx + 21, gy + 62, 11, "#5d4037", "center", false);
+}
 
-  // soil furrow lines
-  ctx.strokeStyle = "rgba(0,0,0,0.15)";
-  ctx.lineWidth = 1;
-  for (var f = 1; f <= 4; f++) {
-    var fy = sy + f * (sh / 5);
-    ctx.beginPath();
-    ctx.moveTo(sx + 6, fy);
-    ctx.lineTo(sx + sw - 6, fy);
-    ctx.stroke();
-  }
-
-  // light highlight if wet
-  if (moisture >= 70) {
-    ctx.fillStyle = "rgba(80,150,220,0.15)";
-    ctx.fillRect(sx, sy, sw, sh);
-  }
-
-  // plant
-  if (crop) {
-    drawPlant(ctx, crop, stage, x + w / 2, sy + sh / 2 + 10, 1.15);
-  }
-
-  // pest marker
-  if (plot.pest) {
-    ctx.fillStyle = "#111";
-    for (var p = 0; p < 3; p++) {
-      ctx.beginPath();
-      ctx.arc(sx + 20 + p * 14, sy + 16, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = "#d32f2f";
-    ctx.font = "bold 12px sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText("HAMA!", sx + 8, sy + 38);
-  }
-
-  // mature indicator
-  if (mature) {
-    ctx.fillStyle = "#ffd54f";
-    ctx.font = "bold 13px sans-serif";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText("PANEN!", x + w - 10, y + 22);
-
-    // star
-    var starCx = x + w - 22;
-    var starCy = y + 38;
-    var rO = 9, rI = 4;
-    ctx.fillStyle = "#ffd54f";
-    ctx.beginPath();
-    for (var i = 0; i < 10; i++) {
-      var rad = (i % 2 === 0) ? rO : rI;
-      var ang = -Math.PI / 2 + i * Math.PI / 5;
-      var px = starCx + Math.cos(ang) * rad;
-      var py = starCy + Math.sin(ang) * rad;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
+function drawToolsAndCalendar(ctx, state) {
+  drawText(ctx, "ALAT  (1/2/3)", LAYOUT.toolX, 118, 14, "#1b3a24", "left", true);
+  for (var i = 0; i < TOOLS.length; i++) {
+    var tx = LAYOUT.toolX + i * (LAYOUT.toolW + 8);
+    var active = state.tool === TOOLS[i].id;
+    ctx.fillStyle = active ? "#2e7d32" : "#ffffff";
+    roundRect(ctx, tx, LAYOUT.toolY, LAYOUT.toolW, LAYOUT.toolH, 8);
     ctx.fill();
-    ctx.strokeStyle = "rgba(120,80,0,0.6)";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = active ? "#1b5e20" : "#a5d6a7";
+    ctx.lineWidth = 2;
+    roundRect(ctx, tx, LAYOUT.toolY, LAYOUT.toolW, LAYOUT.toolH, 8);
     ctx.stroke();
+    drawText(ctx, "[" + TOOLS[i].key + "] " + TOOLS[i].label, tx + LAYOUT.toolW / 2, LAYOUT.toolY + 22, 15, active ? "#ffffff" : "#2e7d32", "center", true);
   }
-
-  // crop name text
-  if (crop) {
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.font = "11px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText(crop.name || "", x + w / 2, y + h - 24);
+  if (state.tool === "water") drawWateringCan(ctx, 1230, 188, 0.9, -0.3);
+  drawText(ctx, "KALENDER MUSIM " + SEASONS[currentSeasonIndex(state)].name.toUpperCase(), LAYOUT.calendarX, 196, 14, "#1b3a24", "left", true);
+  var today = dayInSeason(state.day);
+  for (var d = 1; d <= SEASON_DAYS; d++) {
+    var col = (d - 1) % 7;
+    var row = Math.floor((d - 1) / 7);
+    var cx = LAYOUT.calendarX + col * (LAYOUT.cellW + 4);
+    var cy = LAYOUT.calendarY + row * (LAYOUT.cellH + 4);
+    ctx.fillStyle = d === today ? "#ff8f00" : (d < today ? "#c8e6c9" : "#ffffff");
+    roundRect(ctx, cx, cy, LAYOUT.cellW, LAYOUT.cellH, 5);
+    ctx.fill();
+    ctx.strokeStyle = "#a5d6a7";
+    ctx.lineWidth = 1;
+    roundRect(ctx, cx, cy, LAYOUT.cellW, LAYOUT.cellH, 5);
+    ctx.stroke();
+    drawText(ctx, String(d), cx + LAYOUT.cellW / 2, cy + LAYOUT.cellH / 2, 12, d === today ? "#ffffff" : "#33691e", "center", true);
   }
+  drawText(ctx, "Hari ini: " + today + " / 28  •  " + SEASONS[currentSeasonIndex(state)].note, LAYOUT.calendarX, 330, 12, "#33691e", "left", false);
+  drawText(ctx, state.lastRain ? "☔ Hujan semalam menyiram semua bedengan." : "Tidak hujan semalam.", LAYOUT.calendarX, 350, 12, "#455a64", "left", false);
+}
 
-  // moisture bar
-  var barY = y + h - 14;
-  var barH = 6;
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.fillRect(sx, barY, sw, barH);
-  var mNorm = Math.max(0, Math.min(100, moisture)) / 100;
-  var mCol = PALETTE.water || "#3a8fd6";
-  if (moisture < 30) mCol = "#c96a3a";
-  ctx.fillStyle = mCol;
-  ctx.fillRect(sx, barY, sw * mNorm, barH);
-  ctx.strokeStyle = "rgba(0,0,0,0.3)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(sx + 0.5, barY + 0.5, sw - 1, barH - 1);
-
-  // hover highlight
-  if (hover) {
-    ctx.strokeStyle = "rgba(255,213,79,0.35)";
-    ctx.lineWidth = 7;
-    ctx.strokeRect(x + 3.5, y + 3.5, w - 7, h - 7);
-    ctx.strokeStyle = "#ffd54f";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
+function drawSeedPanel(ctx, state) {
+  drawText(ctx, "TOKO & BENIH  —  klik untuk beli / pilih  (harga = koin)", LAYOUT.seedPanelX, 492, 14, "#1b3a24", "left", true);
+  for (var i = 0; i < CROPS.length; i++) {
+    var crop = CROPS[i];
+    var col = i % 4;
+    var row = Math.floor(i / 4);
+    var sx = LAYOUT.seedPanelX + col * (LAYOUT.seedW + LAYOUT.seedGap);
+    var sy = LAYOUT.seedPanelY + row * (LAYOUT.seedH + 8);
+    var selected = state.selectedSeed === crop.id;
+    ctx.fillStyle = selected ? "#fff8e1" : "#ffffff";
+    roundRect(ctx, sx, sy, LAYOUT.seedW, LAYOUT.seedH, 8);
+    ctx.fill();
+    ctx.strokeStyle = selected ? "#ff8f00" : "#c8e6c9";
+    ctx.lineWidth = selected ? 3 : 1;
+    roundRect(ctx, sx, sy, LAYOUT.seedW, LAYOUT.seedH, 8);
+    ctx.stroke();
+    ctx.fillStyle = crop.fruit;
+    ctx.beginPath();
+    ctx.arc(sx + 18, sy + 20, 9, 0, Math.PI * 2);
+    ctx.fill();
+    drawText(ctx, crop.short, sx + 34, sy + 16, 12, "#263238", "left", true);
+    drawText(ctx, "benih " + crop.seed + " k  •  jual " + crop.sell + " k", sx + 34, sy + 34, 11, "#5d4037", "left", false);
+    drawText(ctx, "punya: " + (state.seeds[crop.id] || 0), sx + 34, sy + 50, 11, "#2e7d32", "left", true);
+    if (isSeasonCrop(crop, currentSeasonIndex(state))) {
+      ctx.fillStyle = "#ff8f00";
+      roundRect(ctx, sx + LAYOUT.seedW - 52, sy + 4, 48, 16, 8);
+      ctx.fill();
+      drawText(ctx, "MUSIM!", sx + LAYOUT.seedW - 28, sy + 13, 10, "#ffffff", "center", true);
+    }
   }
 }
-function drawTopBar(ctx, state) {
-  ctx.save();
-  ctx.fillStyle = "#2f4a2f";
-  ctx.fillRect(0, 0, CANVAS_WIDTH, 56);
 
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
+function drawHarvestPanel(ctx, state) {
+  drawText(ctx, "PANEN & JUAL  —  S = jual semua", LAYOUT.harvestX, 492, 14, "#1b3a24", "left", true);
   ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 24px sans-serif";
-  ctx.fillText("TERAS SURYA", 16, 28);
-
-  const coinX = 330, coinY = 28;
-  ctx.beginPath();
-  ctx.arc(coinX, coinY, 12, 0, Math.PI * 2);
-  ctx.fillStyle = "#f2c744";
+  roundRect(ctx, LAYOUT.harvestX, LAYOUT.harvestY, LAYOUT.harvestW, LAYOUT.harvestH, 8);
   ctx.fill();
-  ctx.strokeStyle = "#8a6b1f";
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#c8e6c9";
+  ctx.lineWidth = 1;
+  roundRect(ctx, LAYOUT.harvestX, LAYOUT.harvestY, LAYOUT.harvestW, LAYOUT.harvestH, 8);
   ctx.stroke();
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 15px sans-serif";
-  ctx.fillText("Koin: " + (state.coins || 0), coinX + 20, coinY + 1);
-
-  const day = dayInSeason(state.day);
-  const season = seasonOfDay(state.day);
-  const seasonName = (season && season.name) || "";
-  const weather = state.weather || "Cerah";
-  ctx.textAlign = "center";
-  ctx.font = "bold 15px sans-serif";
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText("Hari " + day + " / " + SEASON_DAYS + "  ·  " + seasonName + "  ·  " + weather, 700, 28);
-
-  ctx.fillStyle = "#6fbf3f";
-  ctx.fillRect(1050, 8, 120, 40);
-  ctx.strokeStyle = "#3d6b24";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(1050, 8, 120, 40);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 14px sans-serif";
-  ctx.fillText("Akhiri Hari", 1110, 28);
-
-  ctx.fillStyle = "#f2c744";
-  ctx.fillRect(1180, 8, 88, 40);
-  ctx.strokeStyle = "#8a6b1f";
-  ctx.strokeRect(1180, 8, 88, 40);
-  ctx.fillStyle = "#2f4a2f";
-  ctx.fillText("Jual Panen", 1224, 28);
-
-  ctx.restore();
-}
-
-function drawSeedPanel(ctx, state, ui) {
-  const L = gardenLayout();
-  const rows = L.seedRows || [];
-  const buys = L.buyButtons || [];
-  const cropList = Array.isArray(CROPS) ? CROPS : Object.values(CROPS);
-
-  ctx.save();
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = PALETTE.panel;
-  ctx.fillRect(8, 64, 188, 496);
-  ctx.strokeStyle = PALETTE.panelBorder;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(8, 64, 188, 496);
-
-  ctx.fillStyle = "#2f4a2f";
-  ctx.font = "bold 18px sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText("BENIH", 20, 88);
-
-  for (let i = 0; i < rows.length && i < cropList.length; i++) {
-    const r = rows[i];
-    const crop = cropList[i];
-    const cid = crop.id || ("c" + i);
-    const rw = r.w != null ? r.w : 172;
-    const rh = r.h != null ? r.h : 54;
-    const rx = r.x != null ? r.x : 16;
-    const ry = r.y != null ? r.y : (104 + i * 56);
-
-    const sel = ui.selectedCropId === cid;
-    ctx.fillStyle = sel ? "#f7e9b3" : "rgba(0,0,0,0.12)";
-    ctx.fillRect(rx, ry, rw, rh);
-    ctx.strokeStyle = PALETTE.panelBorder;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(rx, ry, rw, rh);
-
-    ctx.fillStyle = "#2f4a2f";
-    ctx.font = "bold 13px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText(crop.name || cid, rx + 8, ry + 14);
-
-    const price = crop.seedPrice || crop.price || 0;
-    const seeds = (state.seeds && state.seeds[cid]) || 0;
-    const grow = crop.growDays || crop.days || "?";
-    ctx.fillStyle = "#5a6b52";
-    ctx.font = "11px sans-serif";
-    ctx.fillText("Rp " + price + " | x" + seeds + " | " + grow + " hari", rx + 8, ry + 34);
-
-    const b = buys[i];
-    if (b) {
-      const bx = b.x != null ? b.x : (rx + rw - 44);
-      const by = b.y != null ? b.y : (ry + rh - 22);
-      const bw = b.w != null ? b.w : 38;
-      const bh = b.h != null ? b.h : 18;
-      ctx.fillStyle = "#6fbf3f";
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = "#2f4a2f";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx, by, bw, bh);
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 10px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("BELI", bx + bw / 2, by + bh / 2 + 1);
-      ctx.textAlign = "left";
-    }
-  }
-
-  ctx.restore();
-}
-
-function drawToolPanel(ctx, state, ui) {
-  const L = gardenLayout();
-  const tb = L.toolButtons || [];
-  const cropList = Array.isArray(CROPS) ? CROPS : Object.values(CROPS);
-
-  ctx.save();
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = PALETTE.panel;
-  ctx.fillRect(1080, 64, 192, 496);
-  ctx.strokeStyle = PALETTE.panelBorder;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(1080, 64, 192, 496);
-
-  ctx.fillStyle = "#2f4a2f";
-  ctx.font = "bold 18px sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText("ALAT", 1096, 88);
-
-  const toolIds = ["tanam", "siram", "panen"];
-  for (let i = 0; i < toolIds.length; i++) {
-    const tid = toolIds[i];
-    const b = Array.isArray(tb) ? tb[i] : tb[tid];
-    if (!b) continue;
-    const bx = b.x != null ? b.x : 1090;
-    const by = b.y != null ? b.y : (104 + i * 46);
-    const bw = b.w != null ? b.w : 172;
-    const bh = b.h != null ? b.h : 38;
-    const sel = ui.selectedTool === tid;
-
-    ctx.fillStyle = sel ? "#f7e9b3" : "#3d5c3d";
-    ctx.fillRect(bx, by, bw, bh);
-    ctx.strokeStyle = sel ? "#f2c744" : PALETTE.panelBorder;
-    ctx.lineWidth = sel ? 3 : 1;
-    ctx.strokeRect(bx, by, bw, bh);
-
-    const cx = bx + 20, cy = by + bh / 2;
-    if (tid === "tanam") {
+  var x = LAYOUT.harvestX + 12;
+  var any = false;
+  for (var i = 0; i < CROPS.length; i++) {
+    var n = state.harvest[CROPS[i].id] || 0;
+    if (n > 0) {
+      any = true;
+      ctx.fillStyle = CROPS[i].fruit;
       ctx.beginPath();
-      ctx.moveTo(cx, cy - 8);
-      ctx.lineTo(cx - 8, cy + 6);
-      ctx.lineTo(cx + 8, cy + 6);
-      ctx.closePath();
-      ctx.fillStyle = "#7b4b22";
+      ctx.arc(x + 8, LAYOUT.harvestY + 20, 8, 0, Math.PI * 2);
       ctx.fill();
-    } else if (tid === "siram") {
-      drawWateringCan(ctx, cx - 12, cy - 8, 0.6);
-    } else {
-      ctx.strokeStyle = sel ? "#2f4a2f" : "#ffffff";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy + 2, 9, 0, Math.PI);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy + 2, 5, Math.PI, Math.PI * 2);
-      ctx.stroke();
+      drawText(ctx, CROPS[i].name + " ×" + n, x + 20, LAYOUT.harvestY + 20, 12, "#263238", "left", true);
+      x += 20 + ctx.measureText(CROPS[i].name + " ×" + n).width + 18;
+      if (x > LAYOUT.harvestX + LAYOUT.harvestW - 60) break;
     }
-
-    ctx.fillStyle = sel ? "#2f4a2f" : "#ffffff";
-    ctx.font = "bold 13px sans-serif";
-    ctx.textAlign = "left";
-    const label = (TOOL_NAMES && (TOOL_NAMES[tid] || TOOL_NAMES[i])) || tid;
-    ctx.fillText(label, bx + 40, cy);
   }
-
-  ctx.fillStyle = "#2f4a2f";
-  ctx.font = "bold 16px sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText("PANEN", 1096, 300);
-
-  const curSeason = seasonOfDay(state.day);
-  let total = 0;
-  let y = 318;
-  for (let i = 0; i < cropList.length; i++) {
-    const crop = cropList[i];
-    const cid = crop.id || ("c" + i);
-    const n = (state.harvest && state.harvest[cid]) || 0;
-    if (n <= 0) continue;
-    const price = crop.sellPrice || crop.price || 0;
-    const match = curSeason && crop.bestSeason === curSeason.id;
-    const unitPrice = match ? Math.floor(price * 1.5) : price;
-    const val = unitPrice * n;
-    total += val;
-
-    ctx.fillStyle = "#2f4a2f";
-    ctx.font = "13px sans-serif";
-    ctx.textAlign = "left";
-    const nm = crop.shortName || crop.name || cid;
-    ctx.fillText(nm + " x" + n, 1096, y);
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#8a6b1f";
-    ctx.fillText("Rp " + val + (match ? "*" : ""), 1260, y);
-    y += 18;
-  }
-
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#2f4a2f";
-  ctx.font = "bold 13px sans-serif";
-  ctx.fillText("Total: Rp " + total, 1096, Math.min(y + 4, 458));
-
-  const handY = 470;
-  ctx.fillStyle = "#3d5c3d";
-  ctx.fillRect(1090, handY, 172, 82);
-  ctx.strokeStyle = PALETTE.panelBorder;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(1090, handY, 172, 82);
-
-  ctx.fillStyle = "#dfe8d2";
-  ctx.font = "11px sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText("DI TANGAN", 1098, handY + 14);
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 13px sans-serif";
-  const curToolLabel = (TOOL_NAMES && (TOOL_NAMES[ui.selectedTool] || ui.selectedTool)) || ui.selectedTool || "-";
-  ctx.fillText(curToolLabel, 1098, handY + 30);
-
-  if (ui.selectedTool === "siram") {
-    drawWateringCan(ctx, 1205, handY + 48, 1.1);
-  }
-
-  ctx.restore();
-}
-function drawCalendarStrip(ctx, state) {
-  const season = seasonOfDay(state.day);
-  const accent = (season && season.accent) || "#7a9a4a";
-  const seasonName = (season && season.name) || "";
-
-  ctx.fillStyle = "#f4ecd8";
-  ctx.fillRect(0, 568, CANVAS_WIDTH, 144);
-
-  ctx.fillStyle = "#3a2a1a";
-  ctx.font = "bold 17px sans-serif";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText("KALENDER MUSIM", 16, 592);
-
-  ctx.fillStyle = accent;
-  ctx.font = "bold 14px sans-serif";
-  ctx.fillText(seasonName, 16, 618);
-
-  const today = dayInSeason(state.day);
-  const cw = 34, ch = 46, cy = 600, sx = 210;
-  for (let i = 0; i < SEASON_DAYS; i++) {
-    const cx = sx + i * cw;
-    const d = i + 1;
-    let fill = "#e8e0d0";
-    if (d < today) fill = accent;
-    else if (d === today) fill = "#f8ecb0";
-
-    ctx.fillStyle = fill;
-    ctx.fillRect(cx, cy, cw - 4, ch);
-
-    if (d === today) {
-      ctx.strokeStyle = "#c9a227";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(cx + 1.5, cy + 1.5, cw - 7, ch - 3);
-      ctx.fillStyle = "#c9a227";
-      ctx.beginPath();
-      ctx.arc(cx + (cw - 4) / 2, cy + ch - 8, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.fillStyle = d < today ? "#ffffff" : "#5a4a3a";
-    ctx.font = "10px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    ctx.fillText(String(d), cx + (cw - 4) / 2, cy + 5);
-  }
-
-  const tx = 1170;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#5a4a3a";
-  ctx.font = "bold 13px sans-serif";
-  ctx.fillText("Target: " + state.harvestedThisSeason + "/" + SEASON_TARGET, tx, 618);
-
-  const bw = 92, bh = 9;
-  ctx.fillStyle = "#d8cdb8";
-  ctx.fillRect(tx, 630, bw, bh);
-  const p = Math.max(0, Math.min(1, state.harvestedThisSeason / SEASON_TARGET));
-  ctx.fillStyle = accent;
-  ctx.fillRect(tx, 630, bw * p, bh);
-  ctx.strokeStyle = "#8a7a5a";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(tx + 0.5, 630.5, bw - 1, bh - 1);
-}
-
-function drawGarden(ctx, state, ui) {
-  const season = seasonOfDay(state.day);
-  const skyTop = (season && season.skyTop) || "#a8d8f0";
-  const skyBottom = (season && season.skyBottom) || "#fbe9c8";
-
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, 560);
-  skyGrad.addColorStop(0, skyTop);
-  skyGrad.addColorStop(1, skyBottom);
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, 560);
-
-  ctx.fillStyle = "#ffda52";
-  ctx.beginPath();
-  ctx.arc(1140, 100, 52, 0, Math.PI * 2);
+  if (!any) drawText(ctx, "Belum ada panen — panen tanaman matang, lalu jual di sini.", LAYOUT.harvestX + 12, LAYOUT.harvestY + 20, 12, "#78909c", "left", false);
+  drawText(ctx, "Total nilai panen musim ini: Rp " + state.totalEarned, LAYOUT.harvestX + 12, LAYOUT.harvestY + 46, 12, "#33691e", "left", true);
+  ctx.fillStyle = "#2e7d32";
+  roundRect(ctx, LAYOUT.endDayX, LAYOUT.endDayY, LAYOUT.endDayW, LAYOUT.endDayH, 10);
   ctx.fill();
+  drawText(ctx, "AKHIRI HARI  [Spasi]", LAYOUT.endDayX + LAYOUT.endDayW / 2, LAYOUT.endDayY + 25, 16, "#ffffff", "center", true);
+  ctx.fillStyle = "#ff8f00";
+  roundRect(ctx, LAYOUT.sellX, LAYOUT.sellY, LAYOUT.sellW, LAYOUT.sellH, 10);
+  ctx.fill();
+  drawText(ctx, "JUAL SEMUA  [S]", LAYOUT.sellX + LAYOUT.sellW / 2, LAYOUT.sellY + 18, 15, "#ffffff", "center", true);
+  ctx.fillStyle = "rgba(27,60,38,0.9)";
+  roundRect(ctx, 24, 664, 1232, 36, 8);
+  ctx.fill();
+  drawText(ctx, state.message, 36, 682, 14, "#ffffff", "left", false);
+  drawText(ctx, "Esc = bantuan", 1220, 682, 12, "#c8e6c9", "right", false);
+}
 
-  ctx.fillStyle = "#8a8a92";
-  const buildings = [
-    [30, 380, 80], [125, 350, 70], [205, 400, 60], [280, 340, 90],
-    [380, 390, 70], [460, 360, 80], [550, 410, 60], [620, 370, 90],
-    [720, 350, 70], [800, 395, 80], [890, 365, 75], [975, 385, 70],
-    [1055, 355, 85], [1150, 395, 90]
-  ];
-  for (let i = 0; i < buildings.length; i++) {
-    const b = buildings[i];
-    ctx.fillRect(b[0], b[1], b[2], 470 - b[1]);
+function drawOverlays(ctx, state, mouse) {
+  if (state.tool === "water" && mouse) {
+    drawWateringCan(ctx, mouse.x + 14, mouse.y - 6, 0.9, -0.3);
   }
-
-  ctx.fillStyle = "#c9a06a";
-  ctx.fillRect(0, 560, CANVAS_WIDTH, 160);
-
-  const layout = gardenLayout();
-  for (let i = 0; i < layout.plots.length; i++) {
-    drawPlot(ctx, state.plots[i], layout.plots[i], state.day, i === ui.hoverPlot);
-  }
-
-  drawTopBar(ctx, state);
-  drawSeedPanel(ctx, state, ui);
-  drawToolPanel(ctx, state, ui);
-  drawCalendarStrip(ctx, state);
-
-  if (state.message) {
-    ctx.font = "bold 16px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const mw = ctx.measureText(state.message).width + 26;
-    ctx.fillStyle = "rgba(253,246,227,0.92)";
-    ctx.fillRect(CANVAS_WIDTH / 2 - mw / 2, 529, mw, 32);
-    ctx.strokeStyle = "#b89868";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(CANVAS_WIDTH / 2 - mw / 2 + 0.5, 529.5, mw - 1, 31);
-    ctx.fillStyle = "#3a2a1a";
-    ctx.fillText(state.message, CANVAS_WIDTH / 2, 545);
-  }
-
-  if (ui.showHelp) {
+  if (state.showHelp) {
     ctx.fillStyle = "rgba(0,0,0,0.55)";
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-
-    const pw = 540, ph = 330;
-    const px = (CANVAS_WIDTH - pw) / 2, py = (CANVAS_HEIGHT - ph) / 2;
-    ctx.fillStyle = "#fdf6e3";
-    ctx.fillRect(px, py, pw, ph);
-    ctx.strokeStyle = "#c9a227";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(px + 3, py + 3, pw - 6, ph - 6);
-
-    ctx.fillStyle = "#3a2a1a";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "bold 22px sans-serif";
-    ctx.fillText("CARA BERMAIN", CANVAS_WIDTH / 2, py + 36);
-
-    ctx.font = "15px sans-serif";
-    ctx.textAlign = "left";
-    const help = [
-      "• Klik benih, lalu klik bedengan untuk menanam",
-      "• Siram tanaman setiap hari",
-      "• Panen saat tanaman sudah matang",
-      "• Jual hasil panen untuk mendapat koin",
-      "• Akhiri hari untuk berpindah ke hari berikutnya",
-      "",
-      "Tombol 1/2/3 ganti alat • Spasi akhiri hari • S jual"
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillStyle = "#fffde7";
+    roundRect(ctx, 340, 130, 600, 440, 16);
+    ctx.fill();
+    drawText(ctx, "CARA BERMAIN — TERAS SURYA", 640, 170, 24, "#2e7d32", "center", true);
+    var lines = [
+      "1 / 2 / 3 — pilih alat Tanam / Siram / Panen.",
+      "Klik benih di panel bawah, lalu klik bedengan kosong.",
+      "Tanaman hanya tumbuh bila kelembapan ≥ 30%.",
+      "Siram dengan kaleng (alat 2) atau tunggu hujan.",
+      "Hama muncul acak — klik bedengan berhama untuk membersihkan.",
+      "Panen saat tanaman matang (bintang + label PANEN!).",
+      "Spasi — akhiri hari.  S — jual semua panen.",
+      "Target: 20 panen tiap musim (28 hari).",
+      "Musim tanaman tumbuh 1 hari lebih cepat, harga jual 1,5×.",
+      "Esc — tutup bantuan ini."
     ];
-    let ly = py + 78;
-    for (let i = 0; i < help.length; i++) {
-      ctx.fillText(help[i], px + 34, ly);
-      ly += 26;
-    }
+    for (var i = 0; i < lines.length; i++) drawText(ctx, lines[i], 380, 210 + i * 32, 16, "#37474f", "left", false);
+    drawText(ctx, "Klik di mana saja untuk lanjut.", 640, 545, 14, "#78909c", "center", false);
   }
-
-  if (ui.selectedTool === "siram") {
-    drawWateringCan(ctx, ui.mouseX || 0, ui.mouseY || 0, 1);
+  if (state.showTitle) {
+    ctx.fillStyle = "rgba(20,50,30,0.72)";
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    drawText(ctx, GAME_TITLE, 640, 250, 84, "#ffe082", "center", true);
+    drawText(ctx, GAME_TAGLINE, 640, 320, 26, "#ffffff", "center", false);
+    drawText(ctx, "Kebun atap kota — 12 bedengan, 8 tanaman, 4 musim.", 640, 360, 18, "#c8e6c9", "center", false);
+    drawText(ctx, "Klik untuk mulai berkebun  •  Esc untuk bantuan", 640, 420, 18, "#ffffff", "center", true);
+  }
+  if (state.gameOver) {
+    ctx.fillStyle = "rgba(20,50,30,0.8)";
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    drawText(ctx, "PANEN RAYA SELESAI!", 640, 300, 48, "#ffe082", "center", true);
+    drawText(ctx, "Total panen: " + state.totalHarvests + "  •  Total nilai: Rp " + state.totalEarned, 640, 360, 24, "#ffffff", "center", false);
+    drawText(ctx, "Terima kasih sudah berkebun di Teras Surya.", 640, 400, 18, "#c8e6c9", "center", false);
   }
 }
 
-function drawTitleOverlay(ctx, state) {
-  ctx.fillStyle = "rgba(20, 15, 10, 0.65)";
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-
-  const pw = 620, ph = 340;
-  const px = (CANVAS_WIDTH - pw) / 2, py = (CANVAS_HEIGHT - ph) / 2;
-  ctx.fillStyle = "#fdf6e3";
-  ctx.fillRect(px, py, pw, ph);
-  ctx.strokeStyle = "#c9a227";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(px + 4, py + 4, pw - 8, ph - 8);
-
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-
-  ctx.fillStyle = "#3a2a1a";
-  ctx.font = "bold 64px sans-serif";
-  ctx.fillText("TERAS SURYA", CANVAS_WIDTH / 2, py + 110);
-
-  ctx.fillStyle = "#7a5a3a";
-  ctx.font = "italic 19px sans-serif";
-  ctx.fillText("Tanam di atap kota, panen di empat musim.", CANVAS_WIDTH / 2, py + 190);
-
-  ctx.fillStyle = "#3a6a2a";
-  ctx.font = "bold 22px sans-serif";
-  ctx.fillText("Klik untuk mulai berkebun", CANVAS_WIDTH / 2, py + 265);
+function renderGame(ctx, state, mouse) {
+  ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+  ctx.fillStyle = "#a5d6a7";
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  drawSkyAndCity(ctx, state);
+  ctx.fillStyle = "#8d6e63";
+  ctx.fillRect(0, 120, CANVAS_W, 576);
+  ctx.fillStyle = "#a1887f";
+  ctx.fillRect(0, 120, CANVAS_W, 10);
+  drawTopBar(ctx, state);
+  drawBeds(ctx, state);
+  drawToolsAndCalendar(ctx, state);
+  drawGardener(ctx, state, mouse);
+  drawSeedPanel(ctx, state);
+  drawHarvestPanel(ctx, state);
+  drawOverlays(ctx, state, mouse);
 }
+
